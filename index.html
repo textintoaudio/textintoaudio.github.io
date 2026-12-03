@@ -133,7 +133,7 @@
 
     <div class="grid">
       <div>
-        <label for="countryLangSelect">Choose Language & Country</label>
+        <label for="countryLangSelect">Choose Language &amp; Country</label>
         <select id="countryLangSelect"></select>
       </div>
 
@@ -171,7 +171,7 @@
 
     <div class="actions">
       <button class="btn-listen" id="listenBtn">Listen Now</button>
-      <button class="btn-download" id="downloadBtn">Record & Download Audio</button>
+      <button class="btn-download" id="downloadBtn">Record &amp; Download Audio</button>
       <button class="btn-stop" id="stopBtn">Stop</button>
       <button class="btn-clear" id="clearBtn">Clear</button>
     </div>
@@ -179,7 +179,7 @@
     <div class="status" id="statusBox">Status: Ready</div>
 
     <p class="hint">
-      <strong>Quick Download Tip:</strong> Click <strong>Record & Download Audio</strong>, select this browser tab, turn on <strong>Share tab audio</strong>, and click Share. The audio file will download automatically as soon as speaking finishes.
+      <strong>Quick Download Tip:</strong> Click <strong>Record &amp; Download Audio</strong>, select this browser tab, turn on <strong>Share tab audio</strong>, and click Share. Audio gain processing is disabled so volume stays steady.
     </p>
   </div>
 
@@ -303,7 +303,6 @@
             pitchOffset: 0
           }));
         } else {
-          // Fallback: use available voice in that locale with pitch adjustment
           filteredVoices = localeVoices.map(v => ({
             voice: v,
             tag: selectedGender,
@@ -370,6 +369,7 @@
       }
 
       utterance.rate = parseFloat(rateInput.value) || 1.0;
+      utterance.volume = 1.0;
       utterance.onend = () => onFinished && onFinished();
       utterance.onerror = () => onFinished && onFinished();
       return utterance;
@@ -403,7 +403,11 @@
         setStatus("Select this tab and enable 'Share tab audio'...");
         captureStream = await navigator.mediaDevices.getDisplayMedia({
           video: true,
-          audio: true
+          audio: {
+            autoGainControl: false,
+            noiseSuppression: false,
+            echoCancellation: false
+          }
         });
 
         const audioTracks = captureStream.getAudioTracks();
@@ -417,7 +421,10 @@
 
         const audioOnlyStream = new MediaStream(audioTracks);
         recordedChunks = [];
-        mediaRecorder = new MediaRecorder(audioOnlyStream);
+        const recorderOptions = { audioBitsPerSecond: 128000 };
+        mediaRecorder = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+          ? new MediaRecorder(audioOnlyStream, { mimeType: "audio/webm;codecs=opus", ...recorderOptions })
+          : new MediaRecorder(audioOnlyStream, recorderOptions);
 
         mediaRecorder.ondataavailable = (event) => {
           if (event.data && event.data.size > 0) {
@@ -443,7 +450,7 @@
           setStatus("Audio downloaded successfully.");
         };
 
-        mediaRecorder.start();
+        mediaRecorder.start(250);
         setStatus("Recording & speaking...");
 
         window.speechSynthesis.cancel();
