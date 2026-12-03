@@ -1,1 +1,485 @@
-<!DOCTYPE html> <html lang="en"> <head> <meta charset="UTF-8" /> <meta name="viewport" content="width=device-width, initial-scale=1.0" /> <title>Text to Audio Studio</title> <style> * { box-sizing: border-box; } body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; background: #f1f5f9; color: #0f172a; margin: 0; padding: 20px; display: flex; justify-content: center; align-items: center; min-height: 100vh; } .container { width: 100%; max-width: 720px; background: #ffffff; border-radius: 14px; padding: 26px; box-shadow: 0 10px 30px rgba(15, 23, 42, 0.08); } h1 { margin: 0 0 6px; font-size: 24px; } .subtitle { margin: 0 0 18px; color: #475569; font-size: 14px; } textarea { width: 100%; height: 155px; padding: 13px; font-size: 15px; border: 1px solid #cbd5e1; border-radius: 10px; resize: vertical; outline: none; } textarea:focus { border-color: #2563eb; } .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; margin-top: 16px; } label { display: block; font-size: 13px; font-weight: 600; color: #334155; margin-bottom: 6px; } select, input[type="text"], input[type="range"] { width: 100%; } select, input[type="text"] { padding: 10px 12px; font-size: 14px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; color: #0f172a; } .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; } button { padding: 11px 18px; font-size: 14px; font-weight: 600; border: none; border-radius: 8px; cursor: pointer; transition: opacity 0.15s ease; } button:hover { opacity: 0.92; } .btn-listen { background: #2563eb; color: #ffffff; } .btn-download { background: #059669; color: #ffffff; } .btn-stop { background: #dc2626; color: #ffffff; } .btn-clear { background: #e2e8f0; color: #1e293b; } .status { margin-top: 16px; padding: 11px 14px; border-radius: 8px; background: #f8fafc; border: 1px solid #e2e8f0; font-size: 13.5px; color: #1e293b; } .hint { margin-top: 12px; font-size: 12.5px; color: #64748b; line-height: 1.5; } </style> </head> <body> <div class="container"> <h1>Text to Audio Studio</h1> <p class="subtitle">Convert text to speech by country/language, choose Male or Female voice, and download audio easily.</p> <textarea id="textInput" placeholder="Type or paste your text here..."></textarea> <div class="grid"> <div> <label for="countryLangSelect">Choose Language & Country</label> <select id="countryLangSelect"></select> </div> <div> <label for="genderSelect">Gender</label> <select id="genderSelect"> <option value="all">All Voices</option> <option value="male">Male</option> <option value="female">Female</option> </select> </div> <div> <label for="voiceSelect">Choose Voice</label> <select id="voiceSelect"></select> </div> </div> <div class="grid"> <div> <label for="rateInput">Speed: <span id="rateLabel">1.0x</span></label> <input id="rateInput" type="range" min="0.5" max="1.8" step="0.1" value="1.0" /> </div> <div> <label for="pitchInput">Pitch: <span id="pitchLabel">1.0</span></label> <input id="pitchInput" type="range" min="0.5" max="1.6" step="0.1" value="1.0" /> </div> <div> <label for="fileNameInput">Download File Name</label> <input id="fileNameInput" type="text" value="speech-audio" placeholder="Enter file name" /> </div> </div> <div class="actions"> <button class="btn-listen" id="listenBtn">Listen Now</button> <button class="btn-download" id="downloadBtn">Record & Download Audio</button> <button class="btn-stop" id="stopBtn">Stop</button> <button class="btn-clear" id="clearBtn">Clear</button> </div> <div class="status" id="statusBox">Status: Ready</div> <p class="hint"> <strong>Quick Download Tip:</strong> Click <strong>Record & Download Audio</strong>, select this browser tab, turn on <strong>Share tab audio</strong>, and click Share. The audio file will download automatically as soon as speaking finishes. </p> </div> <script> const textInput = document.getElementById("textInput"); const countryLangSelect = document.getElementById("countryLangSelect"); const genderSelect = document.getElementById("genderSelect"); const voiceSelect = document.getElementById("voiceSelect"); const rateInput = document.getElementById("rateInput"); const pitchInput = document.getElementById("pitchInput"); const rateLabel = document.getElementById("rateLabel"); const pitchLabel = document.getElementById("pitchLabel"); const fileNameInput = document.getElementById("fileNameInput"); const listenBtn = document.getElementById("listenBtn"); const downloadBtn = document.getElementById("downloadBtn"); const stopBtn = document.getElementById("stopBtn"); const clearBtn = document.getElementById("clearBtn"); const statusBox = document.getElementById("statusBox"); const regionNames = new Intl.DisplayNames(["en"], { type: "region" }); const languageNames = new Intl.DisplayNames(["en"], { type: "language" }); let voices = []; let filteredVoices = []; let mediaRecorder = null; let captureStream = null; let recordedChunks = []; const femaleKeywords = [ "female", "woman", "girl", "zira", "samantha", "victoria", "karen", "moira", "tessa", "veena", "lekha", "heera", "swara", "priya", "aria", "jenny", "michelle", "sonia", "libby", "maisie", "natasha", "clara", "emma", "olivia", "ava", "google हिन्दी", "aarti", "kanya", "achara" ]; const maleKeywords = [ "male", "man", "boy", "david", "mark", "daniel", "arthur", "rishi", "prabhat", "madhur", "guy", "ryan", "thomas", "aaron", "fred", "jorge", "diego", "niwat", "premwut" ]; function setStatus(text) { statusBox.textContent = "Status: " + text; } function detectGender(voice) { const name = (voice.name || "").toLowerCase(); if (femaleKeywords.some(k => name.includes(k))) return "female"; if (maleKeywords.some(k => name.includes(k))) return "male"; return "unknown"; } function formatLocaleLabel(locale) { const normalized = locale.replace("_", "-"); const parts = normalized.split("-"); const langCode = parts[0]; const regionCode = parts[1] ? parts[1].toUpperCase() : ""; let langName = langCode; let regionName = ""; try { langName = languageNames.of(langCode) || langCode; } catch (_) {} if (regionCode) { try { regionName = regionNames.of(regionCode) || regionCode; } catch (_) { regionName = regionCode; } } return regionName ? `${langName} - ${regionName} (${normalized})` : `${langName} (${normalized})`; } function buildCountryLanguageOptions(allVoices) { const previousValue = countryLangSelect.value; const uniqueLocales = [...new Set(allVoices.map(v => v.lang).filter(Boolean))].sort((a, b) => formatLocaleLabel(a).localeCompare(formatLocaleLabel(b)) ); countryLangSelect.innerHTML = ""; uniqueLocales.forEach(locale => { const option = document.createElement("option"); option.value = locale; option.textContent = formatLocaleLabel(locale); countryLangSelect.appendChild(option); }); if (previousValue && [...countryLangSelect.options].some(o => o.value === previousValue)) { countryLangSelect.value = previousValue; } else { const preferred = uniqueLocales.find(l => l.toLowerCase() === "en-us") || uniqueLocales.find(l => l.toLowerCase().startsWith("en")) || uniqueLocales[0]; if (preferred) countryLangSelect.value = preferred; } } function updateVoiceList() { const selectedLocale = countryLangSelect.value; const selectedGender = genderSelect.value; const localeVoices = voices.filter(v => v.lang === selectedLocale); if (selectedGender === "all") { filteredVoices = localeVoices.map(v => ({ voice: v, tag: detectGender(v), pitchOffset: 0 })); } else { const matched = localeVoices.filter(v => detectGender(v) === selectedGender); if (matched.length > 0) { filteredVoices = matched.map(v => ({ voice: v, tag: selectedGender, pitchOffset: 0 })); } else { // Fallback: use available voice in that locale with pitch adjustment filteredVoices = localeVoices.map(v => ({ voice: v, tag: selectedGender, pitchOffset: selectedGender === "female" ? 0.2 : -0.15 })); } } voiceSelect.innerHTML = ""; filteredVoices.forEach((item, index) => { const genderText = item.tag === "female" ? "Female" : item.tag === "male" ? "Male" : "Standard"; const opt = document.createElement("option"); opt.value = index; opt.textContent = `${item.voice.name} [${genderText}]`; voiceSelect.appendChild(opt); }); if (filteredVoices.length === 0) { const opt = document.createElement("option"); opt.value = ""; opt.textContent = "No voice found for this selection"; voiceSelect.appendChild(opt); } } function loadVoices() { const loaded = window.speechSynthesis.getVoices(); if (!loaded.length) return; voices = loaded; buildCountryLanguageOptions(voices); updateVoiceList(); } loadVoices(); if (window.speechSynthesis.onvoiceschanged !== undefined) { window.speechSynthesis.onvoiceschanged = loadVoices; } countryLangSelect.addEventListener("change", updateVoiceList); genderSelect.addEventListener("change", updateVoiceList); rateInput.addEventListener("input", () => { rateLabel.textContent = `${Number(rateInput.value).toFixed(1)}x`; }); pitchInput.addEventListener("input", () => { pitchLabel.textContent = Number(pitchInput.value).toFixed(1); }); function createUtterance(text, onFinished) { const utterance = new SpeechSynthesisUtterance(text); const selectedItem = filteredVoices[voiceSelect.value]; const basePitch = parseFloat(pitchInput.value) || 1.0; if (selectedItem) { utterance.voice = selectedItem.voice; utterance.lang = selectedItem.voice.lang; utterance.pitch = Math.min(2, Math.max(0.1, basePitch + selectedItem.pitchOffset)); } else { utterance.lang = countryLangSelect.value || "en-US"; utterance.pitch = basePitch; } utterance.rate = parseFloat(rateInput.value) || 1.0; utterance.onend = () => onFinished && onFinished(); utterance.onerror = () => onFinished && onFinished(); return utterance; } function sanitizeFileName(raw) { const cleaned = (raw || "speech-audio").trim().replace(/[^a-zA-Z0-9_-]+/g, "-"); return cleaned || "speech-audio"; } listenBtn.addEventListener("click", () => { const text = textInput.value.trim(); if (!text) { alert("Please enter some text first."); return; } window.speechSynthesis.cancel(); setStatus("Speaking..."); const utterance = createUtterance(text, () => setStatus("Ready")); window.speechSynthesis.speak(utterance); }); downloadBtn.addEventListener("click", async () => { const text = textInput.value.trim(); if (!text) { alert("Please enter some text first."); return; } try { setStatus("Select this tab and enable 'Share tab audio'..."); captureStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true }); const audioTracks = captureStream.getAudioTracks(); if (!audioTracks.length) { captureStream.getTracks().forEach(t => t.stop()); captureStream = null; alert("No audio track shared. Please enable 'Share tab audio' and try again."); setStatus("Ready"); return; } const audioOnlyStream = new MediaStream(audioTracks); recordedChunks = []; mediaRecorder = new MediaRecorder(audioOnlyStream); mediaRecorder.ondataavailable = (event) => { if (event.data && event.data.size > 0) { recordedChunks.push(event.data); } }; mediaRecorder.onstop = () => { const blob = new Blob(recordedChunks, { type: mediaRecorder.mimeType || "audio/webm" }); const url = URL.createObjectURL(blob); const link = document.createElement("a"); link.href = url; link.download = `${sanitizeFileName(fileNameInput.value)}.webm`; document.body.appendChild(link); link.click(); document.body.removeChild(link); URL.revokeObjectURL(url); if (captureStream) { captureStream.getTracks().forEach(t => t.stop()); captureStream = null; } setStatus("Audio downloaded successfully."); }; mediaRecorder.start(); setStatus("Recording & speaking..."); window.speechSynthesis.cancel(); const utterance = createUtterance(text, () => { setTimeout(() => { if (mediaRecorder && mediaRecorder.state !== "inactive") { mediaRecorder.stop(); } }, 450); }); window.speechSynthesis.speak(utterance); } catch (err) { if (captureStream) { captureStream.getTracks().forEach(t => t.stop()); captureStream = null; } setStatus("Recording cancelled or permission denied."); } }); stopBtn.addEventListener("click", () => { window.speechSynthesis.cancel(); if (mediaRecorder && mediaRecorder.state !== "inactive") { mediaRecorder.stop(); } else if (captureStream) { captureStream.getTracks().forEach(t => t.stop()); captureStream = null; } setStatus("Stopped."); }); clearBtn.addEventListener("click", () => { window.speechSynthesis.cancel(); textInput.value = ""; setStatus("Ready"); }); </script> </body> </html>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Text to Audio Studio</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+      background: #f1f5f9;
+      color: #0f172a;
+      margin: 0;
+      padding: 20px;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+    }
+    .container {
+      width: 100%;
+      max-width: 720px;
+      background: #ffffff;
+      border-radius: 14px;
+      padding: 26px;
+      box-shadow: 0 10px 30px rgba(15, 23, 42, 0.08);
+    }
+    h1 {
+      margin: 0 0 6px;
+      font-size: 24px;
+    }
+    .subtitle {
+      margin: 0 0 18px;
+      color: #475569;
+      font-size: 14px;
+    }
+    textarea {
+      width: 100%;
+      height: 155px;
+      padding: 13px;
+      font-size: 15px;
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      resize: vertical;
+      outline: none;
+    }
+    textarea:focus {
+      border-color: #2563eb;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 14px;
+      margin-top: 16px;
+    }
+    label {
+      display: block;
+      font-size: 13px;
+      font-weight: 600;
+      color: #334155;
+      margin-bottom: 6px;
+    }
+    select, input[type="text"], input[type="range"] {
+      width: 100%;
+    }
+    select, input[type="text"] {
+      padding: 10px 12px;
+      font-size: 14px;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      background: #fff;
+      color: #0f172a;
+    }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 20px;
+    }
+    button {
+      padding: 11px 18px;
+      font-size: 14px;
+      font-weight: 600;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: opacity 0.15s ease;
+    }
+    button:hover {
+      opacity: 0.92;
+    }
+    .btn-listen {
+      background: #2563eb;
+      color: #ffffff;
+    }
+    .btn-download {
+      background: #059669;
+      color: #ffffff;
+    }
+    .btn-stop {
+      background: #dc2626;
+      color: #ffffff;
+    }
+    .btn-clear {
+      background: #e2e8f0;
+      color: #1e293b;
+    }
+    .status {
+      margin-top: 16px;
+      padding: 11px 14px;
+      border-radius: 8px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      font-size: 13.5px;
+      color: #1e293b;
+    }
+    .hint {
+      margin-top: 12px;
+      font-size: 12.5px;
+      color: #64748b;
+      line-height: 1.5;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Text to Audio Studio</h1>
+    <p class="subtitle">Convert text to speech by country/language, choose Male or Female voice, and download audio easily.</p>
+
+    <textarea id="textInput" placeholder="Type or paste your text here..."></textarea>
+
+    <div class="grid">
+      <div>
+        <label for="countryLangSelect">Choose Language & Country</label>
+        <select id="countryLangSelect"></select>
+      </div>
+
+      <div>
+        <label for="genderSelect">Gender</label>
+        <select id="genderSelect">
+          <option value="all">All Voices</option>
+          <option value="male">Male</option>
+          <option value="female">Female</option>
+        </select>
+      </div>
+
+      <div>
+        <label for="voiceSelect">Choose Voice</label>
+        <select id="voiceSelect"></select>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div>
+        <label for="rateInput">Speed: <span id="rateLabel">1.0x</span></label>
+        <input id="rateInput" type="range" min="0.5" max="1.8" step="0.1" value="1.0" />
+      </div>
+
+      <div>
+        <label for="pitchInput">Pitch: <span id="pitchLabel">1.0</span></label>
+        <input id="pitchInput" type="range" min="0.5" max="1.6" step="0.1" value="1.0" />
+      </div>
+
+      <div>
+        <label for="fileNameInput">Download File Name</label>
+        <input id="fileNameInput" type="text" value="speech-audio" placeholder="Enter file name" />
+      </div>
+    </div>
+
+    <div class="actions">
+      <button class="btn-listen" id="listenBtn">Listen Now</button>
+      <button class="btn-download" id="downloadBtn">Record & Download Audio</button>
+      <button class="btn-stop" id="stopBtn">Stop</button>
+      <button class="btn-clear" id="clearBtn">Clear</button>
+    </div>
+
+    <div class="status" id="statusBox">Status: Ready</div>
+
+    <p class="hint">
+      <strong>Quick Download Tip:</strong> Click <strong>Record & Download Audio</strong>, select this browser tab, turn on <strong>Share tab audio</strong>, and click Share. The audio file will download automatically as soon as speaking finishes.
+    </p>
+  </div>
+
+  <script>
+    const textInput = document.getElementById("textInput");
+    const countryLangSelect = document.getElementById("countryLangSelect");
+    const genderSelect = document.getElementById("genderSelect");
+    const voiceSelect = document.getElementById("voiceSelect");
+    const rateInput = document.getElementById("rateInput");
+    const pitchInput = document.getElementById("pitchInput");
+    const rateLabel = document.getElementById("rateLabel");
+    const pitchLabel = document.getElementById("pitchLabel");
+    const fileNameInput = document.getElementById("fileNameInput");
+    const listenBtn = document.getElementById("listenBtn");
+    const downloadBtn = document.getElementById("downloadBtn");
+    const stopBtn = document.getElementById("stopBtn");
+    const clearBtn = document.getElementById("clearBtn");
+    const statusBox = document.getElementById("statusBox");
+
+    const regionNames = new Intl.DisplayNames(["en"], { type: "region" });
+    const languageNames = new Intl.DisplayNames(["en"], { type: "language" });
+
+    let voices = [];
+    let filteredVoices = [];
+    let mediaRecorder = null;
+    let captureStream = null;
+    let recordedChunks = [];
+
+    const femaleKeywords = [
+      "female", "woman", "girl", "zira", "samantha", "victoria", "karen",
+      "moira", "tessa", "veena", "lekha", "heera", "swara", "priya",
+      "aria", "jenny", "michelle", "sonia", "libby", "maisie", "natasha",
+      "clara", "emma", "olivia", "ava", "google हिन्दी", "aarti", "kanya", "achara"
+    ];
+
+    const maleKeywords = [
+      "male", "man", "boy", "david", "mark", "daniel", "arthur", "rishi",
+      "prabhat", "madhur", "guy", "ryan", "thomas", "aaron", "fred",
+      "jorge", "diego", "niwat", "premwut"
+    ];
+
+    function setStatus(text) {
+      statusBox.textContent = "Status: " + text;
+    }
+
+    function detectGender(voice) {
+      const name = (voice.name || "").toLowerCase();
+      if (femaleKeywords.some(k => name.includes(k))) return "female";
+      if (maleKeywords.some(k => name.includes(k))) return "male";
+      return "unknown";
+    }
+
+    function formatLocaleLabel(locale) {
+      const normalized = locale.replace("_", "-");
+      const parts = normalized.split("-");
+      const langCode = parts[0];
+      const regionCode = parts[1] ? parts[1].toUpperCase() : "";
+
+      let langName = langCode;
+      let regionName = "";
+
+      try {
+        langName = languageNames.of(langCode) || langCode;
+      } catch (_) {}
+
+      if (regionCode) {
+        try {
+          regionName = regionNames.of(regionCode) || regionCode;
+        } catch (_) {
+          regionName = regionCode;
+        }
+      }
+
+      return regionName
+        ? `${langName} - ${regionName} (${normalized})`
+        : `${langName} (${normalized})`;
+    }
+
+    function buildCountryLanguageOptions(allVoices) {
+      const previousValue = countryLangSelect.value;
+      const uniqueLocales = [...new Set(allVoices.map(v => v.lang).filter(Boolean))].sort((a, b) =>
+        formatLocaleLabel(a).localeCompare(formatLocaleLabel(b))
+      );
+
+      countryLangSelect.innerHTML = "";
+      uniqueLocales.forEach(locale => {
+        const option = document.createElement("option");
+        option.value = locale;
+        option.textContent = formatLocaleLabel(locale);
+        countryLangSelect.appendChild(option);
+      });
+
+      if (previousValue && [...countryLangSelect.options].some(o => o.value === previousValue)) {
+        countryLangSelect.value = previousValue;
+      } else {
+        const preferred = uniqueLocales.find(l => l.toLowerCase() === "en-us")
+          || uniqueLocales.find(l => l.toLowerCase().startsWith("en"))
+          || uniqueLocales[0];
+        if (preferred) countryLangSelect.value = preferred;
+      }
+    }
+
+    function updateVoiceList() {
+      const selectedLocale = countryLangSelect.value;
+      const selectedGender = genderSelect.value;
+
+      const localeVoices = voices.filter(v => v.lang === selectedLocale);
+
+      if (selectedGender === "all") {
+        filteredVoices = localeVoices.map(v => ({
+          voice: v,
+          tag: detectGender(v),
+          pitchOffset: 0
+        }));
+      } else {
+        const matched = localeVoices.filter(v => detectGender(v) === selectedGender);
+        if (matched.length > 0) {
+          filteredVoices = matched.map(v => ({
+            voice: v,
+            tag: selectedGender,
+            pitchOffset: 0
+          }));
+        } else {
+          // Fallback: use available voice in that locale with pitch adjustment
+          filteredVoices = localeVoices.map(v => ({
+            voice: v,
+            tag: selectedGender,
+            pitchOffset: selectedGender === "female" ? 0.2 : -0.15
+          }));
+        }
+      }
+
+      voiceSelect.innerHTML = "";
+      filteredVoices.forEach((item, index) => {
+        const genderText =
+          item.tag === "female" ? "Female" :
+          item.tag === "male" ? "Male" : "Standard";
+        const opt = document.createElement("option");
+        opt.value = index;
+        opt.textContent = `${item.voice.name} [${genderText}]`;
+        voiceSelect.appendChild(opt);
+      });
+
+      if (filteredVoices.length === 0) {
+        const opt = document.createElement("option");
+        opt.value = "";
+        opt.textContent = "No voice found for this selection";
+        voiceSelect.appendChild(opt);
+      }
+    }
+
+    function loadVoices() {
+      const loaded = window.speechSynthesis.getVoices();
+      if (!loaded.length) return;
+      voices = loaded;
+      buildCountryLanguageOptions(voices);
+      updateVoiceList();
+    }
+
+    loadVoices();
+    if (window.speechSynthesis.onvoiceschanged !== undefined) {
+      window.speechSynthesis.onvoiceschanged = loadVoices;
+    }
+
+    countryLangSelect.addEventListener("change", updateVoiceList);
+    genderSelect.addEventListener("change", updateVoiceList);
+
+    rateInput.addEventListener("input", () => {
+      rateLabel.textContent = `${Number(rateInput.value).toFixed(1)}x`;
+    });
+
+    pitchInput.addEventListener("input", () => {
+      pitchLabel.textContent = Number(pitchInput.value).toFixed(1);
+    });
+
+    function createUtterance(text, onFinished) {
+      const utterance = new SpeechSynthesisUtterance(text);
+      const selectedItem = filteredVoices[voiceSelect.value];
+      const basePitch = parseFloat(pitchInput.value) || 1.0;
+
+      if (selectedItem) {
+        utterance.voice = selectedItem.voice;
+        utterance.lang = selectedItem.voice.lang;
+        utterance.pitch = Math.min(2, Math.max(0.1, basePitch + selectedItem.pitchOffset));
+      } else {
+        utterance.lang = countryLangSelect.value || "en-US";
+        utterance.pitch = basePitch;
+      }
+
+      utterance.rate = parseFloat(rateInput.value) || 1.0;
+      utterance.onend = () => onFinished && onFinished();
+      utterance.onerror = () => onFinished && onFinished();
+      return utterance;
+    }
+
+    function sanitizeFileName(raw) {
+      const cleaned = (raw || "speech-audio").trim().replace(/[^a-zA-Z0-9_-]+/g, "-");
+      return cleaned || "speech-audio";
+    }
+
+    listenBtn.addEventListener("click", () => {
+      const text = textInput.value.trim();
+      if (!text) {
+        alert("Please enter some text first.");
+        return;
+      }
+      window.speechSynthesis.cancel();
+      setStatus("Speaking...");
+      const utterance = createUtterance(text, () => setStatus("Ready"));
+      window.speechSynthesis.speak(utterance);
+    });
+
+    downloadBtn.addEventListener("click", async () => {
+      const text = textInput.value.trim();
+      if (!text) {
+        alert("Please enter some text first.");
+        return;
+      }
+
+      try {
+        setStatus("Select this tab and enable 'Share tab audio'...");
+        captureStream = await navigator.mediaDevices.getDisplayMedia({
+          video: true,
+          audio: true
+        });
+
+        const audioTracks = captureStream.getAudioTracks();
+        if (!audioTracks.length) {
+          captureStream.getTracks().forEach(t => t.stop());
+          captureStream = null;
+          alert("No audio track shared. Please enable 'Share tab audio' and try again.");
+          setStatus("Ready");
+          return;
+        }
+
+        const audioOnlyStream = new MediaStream(audioTracks);
+        recordedChunks = [];
+        mediaRecorder = new MediaRecorder(audioOnlyStream);
+
+        mediaRecorder.ondataavailable = (event) => {
+          if (event.data && event.data.size > 0) {
+            recordedChunks.push(event.data);
+          }
+        };
+
+        mediaRecorder.onstop = () => {
+          const blob = new Blob(recordedChunks, { type: mediaRecorder.mimeType || "audio/webm" });
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement("a");
+          link.href = url;
+          link.download = `${sanitizeFileName(fileNameInput.value)}.webm`;
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+          URL.revokeObjectURL(url);
+
+          if (captureStream) {
+            captureStream.getTracks().forEach(t => t.stop());
+            captureStream = null;
+          }
+          setStatus("Audio downloaded successfully.");
+        };
+
+        mediaRecorder.start();
+        setStatus("Recording & speaking...");
+
+        window.speechSynthesis.cancel();
+        const utterance = createUtterance(text, () => {
+          setTimeout(() => {
+            if (mediaRecorder && mediaRecorder.state !== "inactive") {
+              mediaRecorder.stop();
+            }
+          }, 450);
+        });
+        window.speechSynthesis.speak(utterance);
+      } catch (err) {
+        if (captureStream) {
+          captureStream.getTracks().forEach(t => t.stop());
+          captureStream = null;
+        }
+        setStatus("Recording cancelled or permission denied.");
+      }
+    });
+
+    stopBtn.addEventListener("click", () => {
+      window.speechSynthesis.cancel();
+      if (mediaRecorder && mediaRecorder.state !== "inactive") {
+        mediaRecorder.stop();
+      } else if (captureStream) {
+        captureStream.getTracks().forEach(t => t.stop());
+        captureStream = null;
+      }
+      setStatus("Stopped.");
+    });
+
+    clearBtn.addEventListener("click", () => {
+      window.speechSynthesis.cancel();
+      textInput.value = "";
+      setStatus("Ready");
+    });
+  </script>
+</body>
+</html>
