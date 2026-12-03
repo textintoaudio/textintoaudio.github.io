@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Multi-Language Text to Audio & Downloader</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #f1f5f9;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      margin: 0;
+      padding: 16px;
+    }
+    .box {
+      background: #ffffff;
+      width: 100%;
+      max-width: 660px;
+      padding: 24px;
+      border-radius: 12px;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.08);
+    }
+    h2 {
+      margin-top: 0;
+      color: #0f172a;
+    }
+    textarea {
+      width: 100%;
+      height: 150px;
+      padding: 12px;
+      font-size: 16px;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      box-sizing: border-box;
+      resize: vertical;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 12px;
+      margin-top: 14px;
+    }
+    label {
+      display: block;
+      font-size: 13px;
+      font-weight: bold;
+      color: #334155;
+      margin-bottom: 4px;
+    }
+    select, input[type="range"] {
+      width: 100%;
+      box-sizing: border-box;
+    }
+    select {
+      padding: 9px;
+      font-size: 14px;
+      border-radius: 8px;
+      border: 1px solid #cbd5e1;
+      background: #fff;
+    }
+    .buttons {
+      display: flex;
+      gap: 10px;
+      margin-top: 16px;
+      flex-wrap: wrap;
+    }
+    button {
+      padding: 10px 16px;
+      font-size: 14px;
+      font-weight: bold;
+      border-radius: 8px;
+      border: none;
+      cursor: pointer;
+    }
+    .btn-speak {
+      background: #2563eb;
+      color: #fff;
+    }
+    .btn-record {
+      background: #059669;
+      color: #fff;
+    }
+    .btn-stop {
+      background: #dc2626;
+      color: #fff;
+    }
+    .status {
+      margin-top: 12px;
+      font-size: 13px;
+      color: #1e293b;
+      background: #f8fafc;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid #e2e8f0;
+    }
+    .note {
+      margin-top: 12px;
+      font-size: 12.5px;
+      color: #475569;
+      line-height: 1.5;
+    }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <h2>Multi-Language Text to Audio</h2>
+    <textarea id="textInput" placeholder="यहाँ किसी भी भाषा में टेक्स्ट लिखें या पेस्ट करें..."></textarea>
+
+    <div class="grid">
+      <div>
+        <label for="langSelect">भाषा चुनें (Language)</label>
+        <select id="langSelect">
+          <option value="all">सभी भाषाएँ (All Languages)</option>
+        </select>
+      </div>
+
+      <div>
+        <label for="voiceSelect">आवाज़ चुनें (Voice)</label>
+        <select id="voiceSelect"></select>
+      </div>
+
+      <div>
+        <label for="rateRange">गति (Speed): <span id="rateVal">1.0</span>x</label>
+        <input id="rateRange" type="range" min="0.5" max="1.8" step="0.1" value="1.0" />
+      </div>
+    </div>
+
+    <div class="buttons">
+      <button class="btn-speak" id="speakBtn">बोलकर सुनाएं</button>
+      <button class="btn-record" id="recordBtn">रिकॉर्ड और डाउनलोड करें</button>
+      <button class="btn-stop" id="stopBtn">रोकें</button>
+    </div>
+
+    <div class="status" id="statusBox">स्थिति: तैयार</div>
+
+    <p class="note">
+      <strong>ऑडियो डाउनलोड कैसे करें:</strong> "रिकॉर्ड और डाउनलोड करें" दबाने पर ब्राउज़र एक विंडो खोलेगा। उसी ब्राउज़र टैब को चुनें और नीचे <strong>"Share tab audio"</strong> को ज़रूर ऑन करें। बोलना खत्म होते ही फ़ाइल अपने आप डाउनलोड हो जाएगी। (उपलब्ध भाषाएँ आपके ऑपरेटिंग सिस्टम और ब्राउज़र पर निर्भर करती हैं।)
+    </p>
+  </div>
+
+  <script>
+    const textInput = document.getElementById("textInput");
+    const langSelect = document.getElementById("langSelect");
+    const voiceSelect = document.getElementById("voiceSelect");
+    const rateRange = document.getElementById("rateRange");
+    const rateVal = document.getElementById("rateVal");
+    const speakBtn = document.getElementById("speakBtn");
+    const recordBtn = document.getElementById("recordBtn");
+    const stopBtn = document.getElementById("stopBtn");
+    const statusBox = document.getElementById("statusBox");
+
+    let allVoices = [];
+    let filteredVoices = [];
+    let mediaRecorder = null;
+    let displayStream = null;
+    let chunks = [];
+
+    function setStatus(msg) {
+      statusBox.textContent = "स्थिति: " + msg;
+    }
+
+    function populateLanguages(voices) {
+      const currentLang = langSelect.value;
+      const langs = [...new Set(voices.map(v => v.lang).filter(Boolean))].sort();
+
+      langSelect.innerHTML = '<option value="all">सभी भाषाएँ (All Languages)</option>';
+      langs.forEach(lang => {
+        const opt = document.createElement("option");
+        opt.value = lang;
+        opt.textContent = lang;
+        langSelect.appendChild(opt);
+      });
+
+      if ([...langSelect.options].some(o => o.value === currentLang)) {
+        langSelect.value = currentLang;
+      }
+    }
+
+    function populateVoices() {
+      const selectedLang = langSelect.value;
+      filteredVoices = selectedLang === "all"
+        ? allVoices
+        : allVoices.filter(v => v.lang === selectedLang);
+
+      voiceSelect.innerHTML = "";
+      filteredVoices.forEach((voice, idx) => {
+        const opt = document.createElement("option");
+        opt.value = idx;
+        opt.textContent = `${voice.name} (${voice.lang})`;
+        voiceSelect.appendChild(opt);
+      });
+
+      if (filteredVoices.length === 0) {
+        const opt = document.createElement("option");
+        opt.value = "";
+        opt.textContent = "इस भाषा के लिए आवाज़ उपलब्ध नहीं है";
+        voiceSelect.appendChild(opt);
+      }
+    }
+
+    function loadVoices() {
+      allVoices = window.speechSynthesis.getVoices();
+      if (!allVoices.length) return;
+      populateLanguages(allVoices);
+      populateVoices();
+    }
+
+    loadVoices();
+    if (speechSynthesis.onvoiceschanged !== undefined) {
+      speechSynthesis.onvoiceschanged = loadVoices;
+    }
+
+    langSelect.addEventListener("change", populateVoices);
+    rateRange.addEventListener("input", () => {
+      rateVal.textContent = rateRange.value;
+    });
+
+    function createUtterance(text, onEndCallback) {
+      const utterance = new SpeechSynthesisUtterance(text);
+      const chosenVoice = filteredVoices[voiceSelect.value];
+      if (chosenVoice) {
+        utterance.voice = chosenVoice;
+        utterance.lang = chosenVoice.lang;
+      } else if (langSelect.value !== "all") {
+        utterance.lang = langSelect.value;
+      }
+      utterance.rate = parseFloat(rateRange.value) || 1.0;
+      utterance.onend = () => {
+        if (onEndCallback) onEndCallback();
+      };
+      utterance.onerror = () => {
+        if (onEndCallback) onEndCallback();
+      };
+      return utterance;
+    }
+
+    speakBtn.addEventListener("click", () => {
+      const text = textInput.value.trim();
+      if (!text) {
+        alert("कृपया पहले कुछ टेक्स्ट लिखें।");
+        return;
+      }
+      window.speechSynthesis.cancel();
+      setStatus("बोलकर सुनाया जा रहा है...");
+      const u = createUtterance(text, () => setStatus("तैयार"));
+      window.speechSynthesis.speak(u);
+    });
+
+    recordBtn.addEventListener("click", async () => {
+      const text = textInput.value.trim();
+      if (!text) {
+        alert("कृपया पहले कुछ टेक्स्ट लिखें।");
+        return;
+      }
+
+      try {
+        displayStream = await navigator.mediaDevices.getDisplayMedia({
+          video: true,
+          audio: true
+        });
+
+        const audioTracks = displayStream.getAudioTracks();
+        if (audioTracks.length === 0) {
+          displayStream.getTracks().forEach(t => t.stop());
+          alert("ऑडियो ट्रैक नहीं मिला। कृपया 'Share tab audio' को ऑन करके फिर कोशिश करें।");
+          return;
+        }
+
+        const audioStream = new MediaStream(audioTracks);
+        chunks = [];
+        mediaRecorder = new MediaRecorder(audioStream);
+
+        mediaRecorder.ondataavailable = (e) => {
+          if (e.data && e.data.size > 0) {
+            chunks.push(e.data);
+          }
+        };
+
+        mediaRecorder.onstop = () => {
+          const blob = new Blob(chunks, { type: mediaRecorder.mimeType || "audio/webm" });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = "text-to-speech-audio.webm";
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          URL.revokeObjectURL(url);
+
+          if (displayStream) {
+            displayStream.getTracks().forEach(t => t.stop());
+            displayStream = null;
+          }
+          setStatus("ऑडियो फ़ाइल डाउनलोड हो गई है।");
+        };
+
+        mediaRecorder.start();
+        setStatus("रिकॉर्डिंग चल रही है...");
+
+        window.speechSynthesis.cancel();
+        const u = createUtterance(text, () => {
+          setTimeout(() => {
+            if (mediaRecorder && mediaRecorder.state !== "inactive") {
+              mediaRecorder.stop();
+            }
+          }, 400);
+        });
+        window.speechSynthesis.speak(u);
+      } catch (err) {
+        setStatus("रिकॉर्डिंग रद्द या अनुमति नहीं मिली।");
+      }
+    });
+
+    stopBtn.addEventListener("click", () => {
+      window.speechSynthesis.cancel();
+      if (mediaRecorder && mediaRecorder.state !== "inactive") {
+        mediaRecorder.stop();
+      } else if (displayStream) {
+        displayStream.getTracks().forEach(t => t.stop());
+        displayStream = null;
+      }
+      setStatus("रोक दिया गया।");
+    });
+  </script>
+</body>
+</html>
